@@ -1,0 +1,12 @@
+version: "3.9"
+
+services:
+  openclaw-notion-logger:
+    build: .
+    container_name: openclaw-notion-logger
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "18081:18081"
+
