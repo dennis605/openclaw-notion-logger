@@ -27,10 +27,6 @@ class OpenClawPayload(BaseModel):
 
 
 def format_title(timestamp_str: str) -> str:
-    """
-    Build a human-readable title for Notion.
-    Falls back to raw timestamp if parsing fails.
-    """
     try:
         normalized = timestamp_str.replace("Z", "+00:00")
         dt = datetime.fromisoformat(normalized)
@@ -47,7 +43,38 @@ def notion_headers() -> dict:
     }
 
 
+def chunk_text(text: str, chunk_size: int = 2000) -> list[str]:
+    chunks = []
+    for i in range(0, len(text), chunk_size):
+        chunks.append(text[i:i + chunk_size])
+    return chunks
+
+
+def build_children_blocks(full_text: str) -> list[dict]:
+    blocks = []
+    for chunk in chunk_text(full_text, 2000):
+        blocks.append(
+            {
+                "object": "block",
+                "type": "paragraph",
+                "paragraph": {
+                    "rich_text": [
+                        {
+                            "type": "text",
+                            "text": {
+                                "content": chunk
+                            }
+                        }
+                    ]
+                }
+            }
+        )
+    return blocks
+
+
 def build_notion_payload(data: OpenClawPayload) -> dict:
+    preview = data.content[:1900]
+
     properties = {
         "Title": {
             "title": [
@@ -71,8 +98,9 @@ def build_notion_payload(data: OpenClawPayload) -> dict:
         "Raw Content": {
             "rich_text": [
                 {
+                    "type": "text",
                     "text": {
-                        "content": data.content[:2000]
+                        "content": preview
                     }
                 }
             ]
@@ -83,6 +111,7 @@ def build_notion_payload(data: OpenClawPayload) -> dict:
         properties["Message ID"] = {
             "rich_text": [
                 {
+                    "type": "text",
                     "text": {
                         "content": data.message_id[:2000]
                     }
@@ -93,6 +122,7 @@ def build_notion_payload(data: OpenClawPayload) -> dict:
     return {
         "parent": {"database_id": NOTION_DATABASE_ID},
         "properties": properties,
+        "children": build_children_blocks(data.content),
     }
 
 
@@ -103,7 +133,7 @@ async def write_to_notion(data: OpenClawPayload) -> None:
     payload = build_notion_payload(data)
 
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 NOTION_API_URL,
                 headers=notion_headers(),
@@ -136,3 +166,4 @@ async def receive_openclaw(
 
     await write_to_notion(payload)
     return {"status": "ok"}
+
